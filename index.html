@@ -58,10 +58,73 @@ main{padding:1.5rem clamp(1rem,4vw,3rem) 4rem;max-width:1300px;margin:auto}
 .bar input,.bar select{background:var(--moc);border:1px solid #c98d4a55;border-radius:8px;padding:.5em .8em}
 .bar input[type=search]{flex:1 1 220px}
 /* shelf */
-#shelf{display:flex;align-items:flex-end;gap:3px;padding:1rem 1.2rem 0;overflow-x:auto;min-height:200px;background:linear-gradient(#2a180d,#3a2417);border:1px solid #c98d4a44;border-radius:8px 8px 0 0;border-bottom:16px solid #6b4426;box-shadow:inset 0 10px 30px #000a;margin-bottom:2rem}
-.spine{flex:none;width:34px;height:var(--h);background:linear-gradient(90deg,#0004,transparent 30%,#fff2 50%,#0004);background-color:var(--c);border:0;border-radius:3px 3px 0 0;writing-mode:vertical-rl;font:500 .8rem var(--serif);color:#fff;padding:.5rem 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transform-origin:bottom;transform:translateY(-100px) rotate(-6deg);opacity:0;animation:drop .6s forwards;animation-delay:calc(var(--i)*40ms);transition:margin .25s,filter .25s}
-@keyframes drop{to{transform:none;opacity:1}}
-.spine:hover,.spine:focus-visible{filter:brightness(1.3);margin-top:-14px}
+.bookcase{position:relative;margin-bottom:2.4rem;padding:14px 14px 0;border-radius:14px 14px 6px 6px;
+background:repeating-linear-gradient(92deg,#0000 0 7px,#0002 7px 9px,#0000 9px 23px,#ffd29a12 23px 24px),linear-gradient(#7a4a27,#4a2a14);
+box-shadow:0 20px 40px #000a,inset 0 1px 0 #ffd9a355}
+.bookcase[hidden]{display:none}
+.bookcase::before{content:"";position:absolute;left:-8px;right:-8px;top:-9px;height:15px;border-radius:6px 6px 2px 2px;background:linear-gradient(#a06a3b,#5a3319);box-shadow:0 5px 10px #0008,inset 0 1px 0 #ffe0b066}
+.ledge{height:30px;margin:0 -14px;position:relative;border-radius:2px 2px 6px 6px;background:linear-gradient(#c08a52 0 3px,#8a572f 4px,#4c2b15);box-shadow:0 10px 18px #0009}
+.ledge::after{content:"HARSHA'S SHELF";position:absolute;left:50%;top:7px;transform:translateX(-50%);white-space:nowrap;padding:0 1.2em;border-radius:3px;font:700 .68rem/1.6 var(--serif);letter-spacing:.28em;color:#3a2208;background:linear-gradient(110deg,#a97c33,#f6dc94 45%,#b98c3e 60%,#e9c77a);box-shadow:0 1px 3px #000a}
+.case-in{position:relative;border-radius:6px 6px 0 0;overflow:hidden;
+background:radial-gradient(ellipse 60% 90% at 50% -15%,#ffc97a55,#0000 70%),repeating-linear-gradient(90deg,#0000 0 118px,#0006 118px 120px,#ffd29a0d 120px 122px),linear-gradient(#24130a,#3d2414)}
+.case-in::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 18px 30px #000b,inset 14px 0 24px #0008,inset -14px 0 24px #0008}
+#shelf{display:flex;align-items:flex-end;gap:4px;padding:52px 34px 0;overflow-x:auto;overflow-y:hidden;min-height:300px;scrollbar-width:none;position:relative}
+#shelf::-webkit-scrollbar{display:none}
+.spine{--tilt:0deg;flex:none;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px;width:var(--w);height:var(--h);padding:22px 2px 12px;border:0;border-radius:6px 6px 2px 2px;overflow:hidden;color:var(--ink);
+background:linear-gradient(90deg,#000a,#0000 18%,#fff3 36%,#0000 58%,#0003 82%,#000b),repeating-linear-gradient(0deg,#0000 0 2px,#00000014 2px 3px),var(--c);
+box-shadow:inset 0 3px 2px #fff3,inset 0 -4px 6px #0008,3px 0 6px #0008;
+transform:rotate(var(--tilt));transform-origin:bottom left;
+animation:drop .8s cubic-bezier(.25,1.5,.45,1) backwards;animation-delay:calc(var(--i)*45ms);
+transition:translate .35s cubic-bezier(.3,1.6,.5,1),transform .35s,filter .25s,box-shadow .25s}
+@keyframes drop{from{opacity:0;translate:0 -90px;rotate:-9deg}}
+.spine::before{content:"";position:absolute;top:0;bottom:0;left:-100%;width:45%;background:linear-gradient(100deg,#0000,#fff6,#0000);transform:skewX(-12deg);pointer-events:none}
+.spine:hover,.spine:focus-visible{translate:0 -22px;transform:rotate(0deg) scale(1.07);transform-origin:bottom center;filter:brightness(1.2) saturate(1.15);z-index:3;box-shadow:inset 0 3px 2px #fff3,0 16px 22px #000c,0 0 18px #ffc97a66}
+.spine:hover::before,.spine:focus-visible::before{left:140%;transition:left .7s}
+.spine:hover+.spine,.spine:has(+.spine:hover){translate:0 -8px}
+.spine .nm{flex:1;min-height:0;writing-mode:vertical-rl;text-align:center;overflow:hidden;display:flex;align-items:center;justify-content:center;font:700 var(--fs)/1.15 var(--serif);letter-spacing:.03em;text-shadow:0 1px 2px #000b}
+.spine .mono{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:1px solid currentColor;font:700 .62rem/1 var(--serif);letter-spacing:.02em;opacity:.9}
+.spine i{position:absolute;left:0;right:0;height:5px;pointer-events:none;background:linear-gradient(#fbe3a4,#a9772f);box-shadow:0 2px 3px #0008}
+.spine.top{padding-top:30px}
+/* raised leather bands */
+.s0 i:nth-of-type(1){top:9px}.s0 i:nth-of-type(2){bottom:43px}
+/* double gold rules */
+.s1 i{height:4px;background:none;border-block:1px solid var(--ink);box-shadow:none}.s1 i:nth-of-type(1){top:10px}.s1 i:nth-of-type(2){bottom:42px}
+/* paper title label */
+.s2 .nm{margin:0 3px;width:calc(100% - 8px);padding:6px 0;border-radius:2px;background:#f1e2c4;color:#2c1a0c;text-shadow:none;box-shadow:0 0 0 2px #f1e2c4,0 0 0 3px #8a672d,0 2px 6px #0008}
+.s2 i{display:none}
+/* colour-blocked ends */
+.s3 i{height:16px;background:#0006;box-shadow:none}.s3 i:nth-of-type(1){top:0;border-bottom:2px solid var(--ink)}.s3 i:nth-of-type(2){bottom:0;height:42px;border-top:2px solid var(--ink)}
+.s3 .mono{position:relative;z-index:1}
+.spine .gem{position:absolute;top:13px;font-size:.7rem;line-height:1;color:#ffe29a;text-shadow:0 0 6px #ffc24d;animation:glint 2.8s ease-in-out infinite;animation-delay:calc(var(--i)*-230ms)}
+@keyframes glint{50%{opacity:.45;scale:.75}}
+.spine .mark{position:absolute;top:0;right:5px;width:8px;height:34px;background:linear-gradient(90deg,#8e2f20,#e0654c,#8e2f20);clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);transform-origin:top;animation:sway 2.4s ease-in-out infinite alternate}
+@keyframes sway{from{rotate:-5deg}to{rotate:7deg}}
+.spine.lean{--tilt:-4.5deg;margin-left:18px}
+/* decorations */
+.decor{flex:none;align-self:flex-end;pointer-events:none}
+.bookend{width:30px;height:96px;background:linear-gradient(115deg,#f3d58e,#a8762f 55%,#6d4a1a);clip-path:polygon(0 0,28% 0,34% 78%,100% 86%,100% 100%,0 100%)}
+.bookend.r{transform:scaleX(-1)}
+.decor.plant{margin:0 6px 0 18px}
+.plant .leaf{transform-origin:32px 66px;animation:sway 3.5s ease-in-out infinite alternate}
+.cup2 .w{animation:wisp 3s infinite ease-in;opacity:0}.cup2 .w+.w{animation-delay:1.4s}
+/* edge scrolling */
+.edge{position:absolute;top:0;bottom:0;width:90px;z-index:4;pointer-events:none;display:grid;place-items:center;opacity:0;transition:opacity .3s}
+.edge.l{left:0;background:linear-gradient(90deg,#120904ee,#0000)}.edge.r{right:0;background:linear-gradient(270deg,#120904ee,#0000)}
+.edge span{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--car2);color:var(--car2);background:#1b0f09cc;font:700 1.5rem/1 var(--serif);transition:.25s}
+.edge.can{opacity:.75}.edge.go{opacity:1}
+.edge.go span{background:var(--car2);color:#2a1608;box-shadow:0 0 22px #ffc97a;scale:1.15}
+.dust{position:absolute;width:3px;height:3px;border-radius:50%;background:#ffdca0;pointer-events:none;opacity:0;animation:float 9s linear infinite}
+@keyframes float{20%{opacity:.6}80%{opacity:.3}100%{opacity:0;translate:30px -130px}}
+/* hover preview */
+#peek{position:fixed;z-index:40;pointer-events:none;display:flex;gap:.7rem;width:250px;padding:.6rem;border-radius:10px;background:var(--cream);color:#2a1608;box-shadow:0 14px 34px #000b;opacity:0;visibility:hidden;translate:0 8px;transition:opacity .2s,translate .2s,visibility .2s}
+#peek.on{opacity:1;visibility:visible;translate:0 0}
+#peek .cov{flex:none;width:64px;border-radius:4px;overflow:hidden}
+#peek .fb{font-size:.7rem;padding:.3rem}#peek .fb small{display:none}
+#peek b{display:block;font:700 1.05rem/1.2 var(--serif)}
+#peek small{display:block;font-size:.78rem;color:#6b4a2c}
+#peek .stars{color:#a86a20}#peek .stars .off{color:#0002}
+@media(max-width:560px){#shelf{padding-inline:18px}.edge{width:54px}}
+@media(prefers-reduced-motion:reduce){.dust,.spine::before{display:none}}
 /* grid + cards */
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1.4rem}
 #grid.flip{animation:flipin .7s}
@@ -135,7 +198,16 @@ textarea{min-height:110px;resize:vertical}
     <select id="sort" aria-label="Sort books">
       <option value="added">Recently added</option><option value="title">Title A-Z</option><option value="author">Author A-Z</option><option value="rating">Highest rated</option><option value="done">Recently finished</option></select>
   </div>
-  <div id="shelf" aria-label="Bookshelf" role="list"></div>
+  <div class="bookcase" id="bookcase">
+    <div class="case-in" id="caseIn">
+      <div id="shelf" aria-label="Bookshelf" role="list"></div>
+      <div class="edge l" aria-hidden="true"><span>‹</span></div>
+      <div class="edge r" aria-hidden="true"><span>›</span></div>
+      <i class="dust" style="left:18%;bottom:30px"></i><i class="dust" style="left:37%;bottom:90px;animation-delay:-3s"></i><i class="dust" style="left:55%;bottom:50px;animation-delay:-6s"></i><i class="dust" style="left:72%;bottom:110px;animation-delay:-1.5s"></i><i class="dust" style="left:86%;bottom:40px;animation-delay:-7.5s"></i>
+    </div>
+    <div class="ledge"></div>
+  </div>
+  <div id="peek" aria-hidden="true"></div>
   <div id="grid"></div>
   <div id="empty" hidden></div>
 </main>
@@ -186,7 +258,7 @@ textarea{min-height:110px;resize:vertical}
 // ---- Google Sheets Cloud Sync config
 // Paste your deployed Apps Script Web App URL below so every device connects automatically without setup:
 const DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbynnKO1dYL1GPhMZmh9NUFYKp1oQxzm3SZTcEYdcuhTDKdFHvO5MOzjvXqIMtPVqnKE/exec';
-const DEFAULT_CLOUD_SECRET = '';
+const DEFAULT_CLOUD_SECRET = 'Harsha0219';
 const CLOUD_CFG_KEY = 'hl_cloud_cfg_v1';
 
 const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)));
@@ -202,7 +274,7 @@ function getCloudCfg() {
   try { saved = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || '{}') || {}; } catch { saved = {}; }
   return {
     url: (saved.url || DEFAULT_CLOUD_URL || '').trim(),
-    token: ((saved.token && saved.token !== 'change-this-to-your-secret' ? saved.token : '') || DEFAULT_CLOUD_SECRET || '').trim()
+    token: (saved.token || DEFAULT_CLOUD_SECRET || '').trim()
   };
 }
 function setCloudCfg(url, token) {
@@ -221,7 +293,6 @@ const DEFAULT_BOOKS = [{"id": "4f51d000-5596-45d9-aa6e-07cc1f7b8d01", "title": "
 async function cloudPost(payload) {
   const { url, token } = getCloudCfg();
   if (!url) return null;
-  if (!token) throw new Error('Enter your secret token in Cloud sync to save changes');
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -417,8 +488,7 @@ function render() {
   const cnt = k => k === 'all' ? books.length : books.filter(b => b.status === k).length;
   $('#tabs').innerHTML = [['all','All books'],['reading','Reading'],['read','Read'],['tbr','To be read']].map(([k, t]) =>
     `<button class="tab" role="tab" data-t="${k}" aria-selected="${tab === k}">${t} (${cnt(k)})</button>`).join('');
-  $('#shelf').innerHTML = l.map((b, i) => `<button class="spine" role="listitem" data-id="${b.id}" style="--i:${Math.min(i, 30)};--h:${120 + hue(b.author) % 70}px;--c:${col_(b)}" title="${esc(b.title)}">${esc(b.title)}</button>`).join('');
-  $('#shelf').hidden = !l.length;
+  renderShelf(l);
   $('#grid').innerHTML = l.map(b => `<article class="card" tabindex="0" data-id="${b.id}" aria-label="${esc(b.title)} by ${esc(b.author)}"><div class="cov">${coverHtml(b)}<span class="st">${LBL[b.status]}</span></div><div class="meta"><h3>${esc(b.title)}</h3><p>${esc(b.author)}</p>${stars(b.rating || 0)}</div></article>`).join('');
   const e = $('#empty'); e.hidden = !!l.length;
   e.textContent = books.length ? 'No books match these filters. Clear the search or pick another section.' : 'Your shelves are empty. Add your first book to begin.';
@@ -435,6 +505,66 @@ function stats() {
   $('#stats').innerHTML = S(books.length, 'Books owned') + S(done.length, 'Books read') + S(books.filter(b => b.status === 'tbr').length, 'On the TBR pile') + S(books.filter(b => b.status === 'reading').length, 'Reading now') + S(avg, 'Average rating') + S(thisYear, 'Finished in ' + yr) +
     (top.length ? `<div class="stat" id="genres">${top.map(([g, n]) => `<div class="gbar"><span>${esc(g)}</span><i style="width:${n / mx * 100}%"></i><span>${n}</span></div>`).join('')}</div>` : '');
 }
+// ---- bookshelf
+const SPINES = [['#6e1f24','#f4d58d'],['#1f4a3d','#f1d592'],['#22385c','#e9d29a'],['#8a4b1f','#ffeac0'],['#4b2a4f','#efcf94'],['#1d5560','#f6e0ac'],['#c29a4b','#2b1706'],['#d9c7a0','#4a1f14'],['#2b2622','#e2b877'],['#9c3f2e','#ffe6bd'],['#56602c','#f5e3a8'],['#7d3350','#ffe0c2']];
+const PLANT = `<svg class="decor plant" width="64" height="112" viewBox="0 0 64 112" aria-hidden="true"><g class="leaf" fill="#5f7d45"><path d="M32 70C10 62 6 40 8 30c18 6 27 20 24 40z"/><path d="M32 70C54 60 60 38 56 24 40 34 30 48 32 70z" fill="#718f50"/><path d="M32 70C20 48 24 20 33 6c11 18 10 42-1 64z" fill="#87a35f"/></g><path d="M14 70h36l-6 42H20z" fill="#b5613c"/><rect x="11" y="66" width="42" height="9" rx="2" fill="#cf7a50"/></svg>`;
+const CUP = `<svg class="decor cup2" width="62" height="74" viewBox="0 0 64 72" aria-hidden="true"><path class="w" d="M22 24c-6-6 6-10 0-18" fill="none" stroke="#f4e8d3" stroke-width="2" stroke-linecap="round"/><path class="w" d="M34 24c-6-6 6-10 0-18" fill="none" stroke="#f4e8d3" stroke-width="2" stroke-linecap="round"/><path d="M6 32h42v14c0 16-8 26-21 26S6 62 6 46z" fill="#e8d7b6"/><path d="M48 40h5a8 8 0 010 16h-7" fill="none" stroke="#e8d7b6" stroke-width="4"/><path d="M8 46h38" stroke="#c98d4a" stroke-width="4"/></svg>`;
+function spineHtml(b, i) {
+  const title = String(b.title ?? ''), short = title.replace(/\s*\(.*\)\s*/g, ' ').trim() || title;
+  const h = hue(title + b.author), long = short.length > 18;
+  const [bg, ink] = SPINES[h % SPINES.length];
+  const initials = String(b.author ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => [...w][0]).join('').toUpperCase();
+  const lean = i > 0 && i % 9 === 6;
+  return `<button class="spine s${(h >> 3) % 4}${lean ? ' lean' : ''}${b.rating === 5 ? ' top' : ''}" role="listitem" data-id="${esc(b.id)}" aria-label="${esc(title)} by ${esc(b.author)}" style="--i:${Math.min(i, 30)};--w:${long ? 52 + h % 9 : 40 + h % 13}px;--h:${long ? 224 + h % 17 : Math.min(232, Math.max(180 + h % 31, 112 + short.length * 8 + (b.rating === 5 ? 10 : 0)))}px;--fs:${short.length > 22 ? '.8rem' : short.length > 13 ? '.88rem' : '.95rem'};--c:${bg};--ink:${ink}"><i></i><i></i>${b.rating === 5 ? '<span class="gem">★</span>' : ''}${b.status === 'reading' ? '<span class="mark"></span>' : ''}<span class="nm">${esc(short)}</span><span class="mono">${esc(initials)}</span></button>`;
+}
+const shelf = $('#shelf'), peek = $('#peek'), edgeL = $('.edge.l'), edgeR = $('.edge.r');
+function renderShelf(l) {
+  const at = shelf.scrollLeft;
+  shelf.innerHTML = '<span class="decor bookend"></span>' + l.map(spineHtml).join('') + '<span class="decor bookend r"></span>' + PLANT + CUP;
+  $('#bookcase').hidden = !l.length;
+  shelf.scrollLeft = at;
+  hidePeek(); edges();
+}
+function hidePeek() { peek.classList.remove('on'); }
+function showPeek(el) {
+  const b = books.find(x => String(x.id) === el.dataset.id); if (!b) return;
+  peek.innerHTML = `<div class="cov">${coverHtml(b)}</div><div><b>${esc(b.title)}</b><small>${esc(b.author)}</small>${stars(b.rating || 0)}<small>${esc(LBL[b.status] || '')}${b.genre ? ' · ' + esc(b.genre) : ''}</small></div>`;
+  const r = el.getBoundingClientRect(), w = 250, above = r.top - peek.offsetHeight - 36;
+  peek.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  peek.style.top = (above > 8 ? above : r.bottom + 40) + 'px';
+  peek.classList.add('on');
+}
+// the shelf glides while the pointer rests near either end
+let speed = 0, pos = 0, raf = 0, last = 0;
+function edges() {
+  const max = shelf.scrollWidth - shelf.clientWidth;
+  edgeL.classList.toggle('can', shelf.scrollLeft > 1); edgeR.classList.toggle('can', shelf.scrollLeft < max - 1);
+  edgeL.classList.toggle('go', speed < 0 && shelf.scrollLeft > 1); edgeR.classList.toggle('go', speed > 0 && shelf.scrollLeft < max - 1);
+}
+function glide(now) {
+  const dt = Math.min(48, now - last) / 1000; last = now;
+  pos = Math.max(0, Math.min(shelf.scrollWidth - shelf.clientWidth, pos + speed * dt));
+  shelf.scrollLeft = pos; edges();
+  raf = speed ? requestAnimationFrame(glide) : 0;
+}
+function stopGlide() { speed = 0; cancelAnimationFrame(raf); raf = 0; edges(); }
+$('#caseIn').addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  const r = shelf.getBoundingClientRect(), zone = Math.min(170, r.width * .2), x = e.clientX - r.left;
+  const d = x < zone ? -(1 - x / zone) : x > r.width - zone ? 1 - (r.width - x) / zone : 0;
+  speed = d ? Math.sign(d) * (80 + 620 * Math.min(1, d * d)) : 0; // pixels per second
+  if (speed && !raf) { pos = shelf.scrollLeft; last = performance.now(); raf = requestAnimationFrame(glide); }
+  else if (!speed) stopGlide();
+});
+$('#caseIn').addEventListener('pointerleave', () => { stopGlide(); hidePeek(); });
+shelf.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const el = e.target.closest('.spine'); el ? showPeek(el) : hidePeek(); });
+shelf.addEventListener('focusin', e => { if (e.target.matches('.spine:focus-visible')) showPeek(e.target); });
+shelf.addEventListener('focusout', hidePeek);
+shelf.addEventListener('click', () => { stopGlide(); hidePeek(); });
+shelf.addEventListener('scroll', () => { edges(); if (speed) hidePeek(); }, { passive: true });
+addEventListener('scroll', hidePeek, { passive: true });
+addEventListener('resize', edges);
+
 function flip() { const g = $('#grid'); g.classList.remove('flip'); void g.offsetWidth; g.classList.add('flip'); }
 
 // ---- events
