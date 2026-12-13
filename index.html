@@ -245,8 +245,11 @@ async function syncFromCloud(showToast) {
     const data = await res.json();
     if (!Array.isArray(data)) throw new Error('Unexpected response');
     const now = Date.now();
-    books = data.map((b, i) => ({
+    books = data.filter(b => b && (b.title || b.author)).map((b, i) => ({
       ...b,
+      title: String(b.title ?? ''),
+      author: String(b.author ?? ''),
+      genre: String(b.genre ?? ''),
       status: String(b.status || 'tbr').trim().toLowerCase(),
       id: b.id || uid(),
       rating: Number(b.rating) || 0,
@@ -395,7 +398,7 @@ $('#syncForm').onsubmit = async e => {
 };
 
 // ---- rendering
-const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const hue = s => { let h = 0; for (const c of String(s ?? '')) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const stars = n => `<div class="stars" role="img" aria-label="${n ? n + ' out of 5 stars' : 'Not rated'}">${[1,2,3,4,5].map(i => `<span class="${i <= n ? '' : 'off'}">★</span>`).join('')}</div>`;
 const col_ = b => `hsl(${hue(b.title)} 35% 30%)`;
 const coverHtml = b => `<div class="fb" style="--c:${col_(b)}"><div>${esc(b.title)}<small>${esc(b.author)}</small></div></div>${b.cover ? `<img class="cv" referrerpolicy="no-referrer" src="${esc(b.cover)}" alt="Cover of ${esc(b.title)}" loading="lazy">` : ''}`;
@@ -403,7 +406,7 @@ function view() {
   const q = $('#q').value.trim().toLowerCase(), g = $('#fGenre').value, r = +$('#fRate').value, s = $('#sort').value;
   let l = books.filter(b => (tab === 'all' || b.status === tab) && (!g || b.genre === g) && (b.rating || 0) >= r &&
     (!q || [b.title, b.author, b.review, b.genre].some(x => (x || '').toLowerCase().includes(q))));
-  const cmp = { added: (a, b) => ts(b.createdAt) - ts(a.createdAt), title: (a, b) => a.title.localeCompare(b.title), author: (a, b) => a.author.localeCompare(b.author),
+  const cmp = { added: (a, b) => ts(b.createdAt) - ts(a.createdAt), title: (a, b) => String(a.title ?? '').localeCompare(String(b.title ?? '')), author: (a, b) => String(a.author ?? '').localeCompare(String(b.author ?? '')),
     rating: (a, b) => (b.rating || 0) - (a.rating || 0), done: (a, b) => (b.completed || '').localeCompare(a.completed || '') };
   return l.sort(cmp[s]);
 }
@@ -421,7 +424,7 @@ function render() {
   stats();
 }
 function stats() {
-  $('#hsRead').textContent = books.filter(b => b.status === 'read').length; $('#hsRated').textContent = books.filter(b => b.rating).length; $('#hsAuth').textContent = new Set(books.map(b => b.author.toLowerCase())).size;
+  $('#hsRead').textContent = books.filter(b => b.status === 'read').length; $('#hsRated').textContent = books.filter(b => b.rating).length; $('#hsAuth').textContent = new Set(books.map(b => String(b.author ?? '').toLowerCase()).filter(Boolean)).size;
   const done = books.filter(b => b.status === 'read'), rated = books.filter(b => b.rating), yr = new Date().getFullYear();
   const avg = rated.length ? (rated.reduce((a, b) => a + b.rating, 0) / rated.length).toFixed(1) : '-';
   const thisYear = done.filter(b => (b.completed || '').startsWith(yr)).length, gc = {};
