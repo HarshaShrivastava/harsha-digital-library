@@ -213,6 +213,19 @@ textarea{min-height:110px;resize:vertical}
 </main>
 <button class="btn fab" id="addBtn">+ Add a book</button>
 
+<dialog id="dAuth" aria-labelledby="authTitle"><div class="pg">
+  <h2 id="authTitle">Enter password to edit</h2>
+  <p class="sync-note">Enter your library password to add, edit, delete, or import books.</p>
+  <form id="authForm" novalidate>
+    <label class="w">Password<input id="authPass" type="password" autocomplete="current-password" placeholder="Enter password" required></label>
+    <div class="w err" id="authErr" role="alert"></div>
+    <div class="w row">
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn">Unlock editing</button>
+    </div>
+  </form>
+</div></dialog>
+
 <dialog id="dForm" aria-labelledby="fTitle"><div class="pg">
   <h2 id="fTitle">Add a book</h2>
   <form id="form" novalidate>
@@ -239,10 +252,10 @@ textarea{min-height:110px;resize:vertical}
 
 <dialog id="dSync" aria-labelledby="syncTitle"><div class="pg">
   <h2 id="syncTitle">Google Sheets Cloud Sync</h2>
-  <p class="sync-note">Paste your Google Apps Script Web App URL to sync your library across all devices. You can also hardcode <code>DEFAULT_CLOUD_URL</code> inside this file.</p>
+  <p class="sync-note">Paste your Google Apps Script Web App URL. Enter your password only when you want to change or use cloud sync.</p>
   <form id="syncForm" novalidate>
     <label class="w">Apps Script Web App URL<input id="syncUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
-    <label class="w">Secret token<input id="syncTok" type="text" placeholder="change-this-to-your-secret"></label>
+    <label class="w">Password<input id="syncTok" type="password" autocomplete="current-password" placeholder="Enter password"></label>
     <div class="w err" id="syncErr" role="alert"></div>
     <div class="w row">
       <button type="button" class="btn ghost" data-close>Close</button>
@@ -255,16 +268,16 @@ textarea{min-height:110px;resize:vertical}
 <div id="toasts" aria-live="polite"></div>
 
 <script type="module">
-// ---- Google Sheets Cloud Sync config
-// Paste your deployed Apps Script Web App URL below so every device connects automatically without setup:
+// ---- Google Sheets Cloud Sync & Edit Password config
 const DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbynnKO1dYL1GPhMZmh9NUFYKp1oQxzm3SZTcEYdcuhTDKdFHvO5MOzjvXqIMtPVqnKE/exec';
-const DEFAULT_CLOUD_SECRET = 'Harsha0219';
+const EDIT_PASSWORD = 'Harsha0219';
 const CLOUD_CFG_KEY = 'hl_cloud_cfg_v1';
 
 const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)));
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LBL = {tbr:'To be read', reading:'Reading', read:'Read'};
 let books = [], tab = 'all', editId = null, delId = null, cover = '', rating = 0;
+let editUnlocked = false, sessionToken = '', pendingAction = null;
 const KEY = 'harshas_library_v1';
 const cache = () => { try { localStorage.setItem(KEY, JSON.stringify(books)); } catch { toast('Browser storage is full. Remove a large cover or export a backup.', 1); } };
 function toast(m, bad) { const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = m; $('#toasts').append(t); setTimeout(() => t.remove(), 4000); }
@@ -272,52 +285,117 @@ function toast(m, bad) { const t = document.createElement('div'); t.className = 
 function getCloudCfg() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || '{}') || {}; } catch { saved = {}; }
+  const hasSavedUrl = Object.prototype.hasOwnProperty.call(saved, 'url');
   return {
-    url: (saved.url || DEFAULT_CLOUD_URL || '').trim(),
-    token: (saved.token || DEFAULT_CLOUD_SECRET || '').trim()
+    url: (hasSavedUrl ? saved.url : DEFAULT_CLOUD_URL || '').trim(),
+    token: sessionToken
   };
 }
-function setCloudCfg(url, token) {
-  try { localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ url, token })); } catch {}
+function setCloudUrl(url) {
+  try { localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ url })); } catch {}
 }
 function setSyncStatus(text) {
   $('#syncStatus').textContent = text;
 }
+function isAuthError(err, payload) {
+  const msg = String(payload?.error || payload?.message || err?.message || '').toLowerCase();
+  return err?.status === 401 || err?.status === 403 || /\b(unauth|forbidden|invalid token|wrong token|bad token|auth)\b/.test(msg);
+}
+function buildReadUrl(url, token) {
+  const u = new URL(url);
+  if (token) u.searchParams.set('token', token);
+  return u.toString();
+}
+
+function verifyPassword(pw) {
+  return String(pw ?? '') === EDIT_PASSWORD;
+}
+
+function requireEditAuth(fn) {
+  if (editUnlocked) {
+    fn();
+    return;
+  }
+  pendingAction = fn;
+  $('#authPass').value = '';
+  $('#authErr').textContent = '';
+  $('#dAuth').showModal();
+  $('#authPass').focus();
+}
+
+$('#authForm').onsubmit = e => {
+  e.preventDefault();
+  const pw = $('#authPass').value;
+  if (!verifyPassword(pw)) {
+    $('#authErr').textContent = 'Incorrect password.';
+    $('#authPass').select();
+    return;
+  }
+  editUnlocked = true;
+  sessionToken = pw;
+  const act = pendingAction;
+  pendingAction = null;
+  $('#authPass').value = '';
+  $('#authErr').textContent = '';
+  $('#dAuth').close();
+  toast('Editing unlocked');
+  if (act) act();
+};
 
 // ---- landing
 $('#enter').onclick = () => { $('#hero').classList.add('open'); render(); setTimeout(() => { $('#hero').hidden = true; }, 1100); };
 
-// ---- data layer (local cache + Google Sheets sync)
-const DEFAULT_BOOKS = [{"id": "4f51d000-5596-45d9-aa6e-07cc1f7b8d01", "title": "The Diary of a Young Girl (The Diary of Anne Frank)", "author": "Anne Frank", "genre": "Memoir", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/51Eyjz65gyL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088960939, "tried": true}, {"id": "b747d82f-c0ec-4650-9595-ae973ceedf5b", "title": "Your Dreams Are Mine Now", "author": "Ravinder Singh", "genre": "Romance", "status": "read", "rating": 3, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71Wjk5xFFeL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088959939, "tried": true}, {"id": "19c24ee8-7e15-41ba-a0e3-cb2644d1b0a2", "title": "Can We Be Strangers Again?", "author": "Shrijeet Shandilya", "genre": "Romance", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1741837999i/222911108.jpg", "review": "", "createdAt": 1797088958939, "tried": true}, {"id": "b544e543-a22a-4f0d-b081-8e804ba5a6a8", "title": "Teesri Kasam", "author": "Phanishwarnath Renu", "genre": "Hindi Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81IDllPaJ8L._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088957939, "tried": true}, {"id": "360b96e9-712a-4ace-a7ea-a722ad268f03", "title": "The Alchemist", "author": "Paulo Coelho", "genre": "Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81ioPZFMeUL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088956939, "tried": true}, {"id": "cf511ea9-fbdd-4fb7-8468-2c5322e3eb64", "title": "Gunahon Ka Devta", "author": "Dharamvir Bharati", "genre": "Hindi Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81B4hL+kjVL.jpg", "review": "", "createdAt": 1797088955939, "tried": true}, {"id": "07a9670b-5eb2-4ca5-9d7f-2eeed00d07ce", "title": "Norwegian Wood", "author": "Haruki Murakami", "genre": "Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/712SInGyh5L._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088954939, "tried": true}, {"id": "fbbbf424-8f86-43af-89aa-646f094a9aab", "title": "The Housemaid", "author": "Freida McFadden", "genre": "Thriller", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81LGdZc+OOL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088953939, "tried": true}, {"id": "15d85f0c-ec0f-4518-ba58-4fb0a9e4eeae", "title": "White Nights", "author": "Fyodor Dostoevsky", "genre": "Classic", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://covers.openlibrary.org/b/id/14598226-M.jpg", "review": "", "createdAt": 1797088952939, "tried": true}, {"id": "acd61170-61ed-4d8f-bb0b-164648fdddda", "title": "Bobok", "author": "Fyodor Dostoevsky", "genre": "Classic", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81SLTJNgLrL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088951939, "tried": true}, {"id": "9ab5901a-6ec9-4346-b7f3-6badbc4c32a4", "title": "Deewar Mein Ek Khidki Rahti Thi", "author": "Vinod Kumar Shukla", "genre": "Hindi Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/51QxbuABNQL.jpg", "review": "", "createdAt": 1797088950939, "tried": true}, {"id": "bfc9546e-c472-4bf2-bb63-2d7687f71379", "title": "A Man Called Ove", "author": "Fredrik Backman", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://covers.openlibrary.org/b/id/15524161-M.jpg", "review": "", "createdAt": 1797088949939, "tried": true}, {"id": "fc3de816-9a3c-4b57-a101-6f4a995dd9a6", "title": "The Midnight Library", "author": "Matt Haig", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/61ZDI0txDbL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088948939, "tried": true}, {"id": "1ea97560-dc0d-42d8-8d45-41d8a0512c6a", "title": "Anxious People", "author": "Fredrik Backman", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/814n9NoAW4L._UF1000,1000_QL80_.jpg", "review": "\"We are all idiots\"", "createdAt": 1797088947939, "tried": true}, {"id": "363cd918-c920-43b7-8717-5d856ca53c40", "title": "Atomic Habits", "author": "James Clear", "genre": "Self-help", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://www.hindueshop.com/wp-content/uploads/2022/03/Atomic-Habits.jpg", "review": "", "createdAt": 1797088946939, "tried": true}, {"id": "4ad8c3b5-8297-46ce-b11a-e85985f87248", "title": "Musafir Cafe", "author": "Divya Prakash Dubey", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71SRVwhZqoL.jpg", "review": "", "createdAt": 1797088945939, "tried": true}, {"id": "edb22a0e-fc20-4544-b85f-92255334158c", "title": "Metamorphosis", "author": "Franz Kafka", "genre": "Classic", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://s3.ap-south-1.amazonaws.com/storage.commonfolks.in/docs/products/images_full/the-metamorphosis_FrontImage_163.jpg", "review": "", "createdAt": 1797088944939, "tried": true}, {"id": "a397c03f-2a6a-4f10-a4e7-69dc26c40e97", "title": "The Answer Is No", "author": "Fredrik Backman", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1727897163i/219876684.jpg", "review": "", "createdAt": 1797088943939, "tried": true}, {"id": "ea1df080-a69d-46cc-b6a0-844d90d74d9f", "title": "Normal People", "author": "Sally Rooney", "genre": "Fiction", "status": "read", "rating": 3, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81vfmun8z0L._AC_UF1000,1000_QL80_.jpg", "review": "Over-rated", "createdAt": 1797088942939, "tried": true}, {"id": "debd2b2a-c5be-47a1-accb-b3b6d2c56edc", "title": "Ret Ki Machhli", "author": "Kanta Bharti", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://rukmini1.flixcart.com/image/1500/1500/xif0q/book/5/n/c/ret-ki-machli-original-imahebfyz4eznqzy.jpeg?q=70", "review": "", "createdAt": 1797088941939, "tried": true}, {"id": "6e10c478-be05-4121-9826-38abd2e7dc16", "title": "The Kite Runner", "author": "Khaled Hosseini", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1598304650i/819495.jpg", "review": "The best read of 2026, heart wrenching! You can feel the guilt.", "createdAt": 1797088940939, "tried": true}, {"id": "dc6c56f2-d39e-4769-8dcb-0b274cbf2fb5", "title": "Peeli Chhatri Wali Ladki", "author": "Uday Prakash", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71WaKYIsHCL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088939939, "tried": true}, {"id": "69b7e5bf-8789-45b8-bcfe-c15d2b1242be", "title": "Lallan Sweets", "author": "Srishti Chaudhary", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/91hvHe2r+dL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088938939, "tried": true}, {"id": "c6942d5f-7076-4078-ab81-ceb301f7c0f6", "title": "Animal Farm", "author": "George Orwell", "genre": "Classic", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/91iKjJnXCJL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088937939, "tried": true}, {"id": "d396c89d-eaec-43db-bf0c-35eaff53331d", "title": "Kafka on the Shore", "author": "Haruki Murakami", "genre": "Fiction", "status": "read", "rating": 5, "started": "2026-09-01", "completed": "2026-09-11", "cover": "https://m.media-amazon.com/images/I/716HOaTWm6L._AC_UF1000,1000_QL80_.jpg", "review": "\"And once the storm is over you won't remember how you made it through, how you managed to survive. You won't even be sure, in fact, whether the storm is really over. But one thing is certain. When you come out of the storm, you won't be the same person who walked in. That's what this storm's all about.”", "createdAt": 1797088936939, "tried": true}, {"id": "e42ee67a-f6e2-4415-9ba5-9405866bbdd5", "title": "My Friends", "author": "Fredrik Backman", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1734717942i/218714626.jpg", "review": "", "createdAt": 1797089060939, "tried": true}, {"id": "812cb907-ee02-4dd7-afbf-43e863f614e2", "title": "The Book Thief", "author": "Markus Zusak", "genre": "Historical Fiction", "status": "reading", "rating": 0, "started": "2026-12-12", "completed": "", "cover": "https://cdn.penguin.co.in/wp-content/uploads/2023/06/9781909531611.jpg", "review": "", "createdAt": 1797089059939, "tried": true}, {"id": "a6a67887-193f-409d-9ca7-287e31d3518c", "title": "A Thousand Splendid Suns", "author": "Khaled Hosseini", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://covers.openlibrary.org/b/id/8579790-M.jpg", "review": "", "createdAt": 1797089058939, "tried": true}, {"id": "ae7468f0-d64c-40d2-9aed-62751a91dd25", "title": "The Forty Rules of Love", "author": "Elif Shafak", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/817S8rrQVJL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089057939, "tried": true}, {"id": "fda05411-cfb9-4137-b11b-9edd0ba55b40", "title": "The Correspondent", "author": "Virginia Evans", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71PmQZTZs8L._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089056939, "tried": true}, {"id": "d198d192-f004-486a-9b0a-d1b945b23d00", "title": "Tuesdays with Morrie", "author": "Mitch Albom", "genre": "Memoir", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71K3thtngfL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089055939, "tried": true}, {"id": "6fcf2beb-929b-4556-9aaf-dc071329a931", "title": "The Outsider (The Stranger)", "author": "Albert Camus", "genre": "Classic", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71HhB-JT8xL.jpg", "review": "", "createdAt": 1797089054939, "tried": true}, {"id": "c3b7ea71-2e2e-4982-8610-ec5465d9bde0", "title": "Letters to Milena", "author": "Franz Kafka", "genre": "Letters", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/61fSle1komL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089053939, "tried": true}, {"id": "b79ea851-d7af-4eb0-8b20-ff316883a811", "title": "Godan", "author": "Premchand", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://rukmini1.flixcart.com/image/1500/1500/xif0q/book/l/r/o/godan-premchand-original-imagyycwck8yftnw.jpeg?q=70", "review": "", "createdAt": 1797089052939, "tried": true}, {"id": "6ae51399-1a76-4d20-8cf1-4b814bb55291", "title": "1984", "author": "George Orwell", "genre": "Classic", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyXTYdvJ36vsyux5vNpbqQLMw_Xshc0wQLtsbmlqeAT4unvAwpog2HS2A&s=10", "review": "", "createdAt": 1797089051939, "tried": true}, {"id": "b5ede3ff-cb3c-47eb-a9e6-c5b8ef499d05", "title": "Raag Darbari", "author": "Shrilal Shukla", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81gF-Dl-JIL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089050939, "tried": true}, {"id": "7047ccaf-61dd-4aaa-b611-cc4554bc62ea", "title": "Shekhar: Ek Jeevani", "author": "Agyeya", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71Tgzb-AJUS._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089049939, "tried": true}, {"id": "169b25db-b6e8-4efd-8d0f-178ce4b0274e", "title": "Maila Anchal", "author": "Phanishwarnath Renu", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71VlU8PZ36L._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089048939, "tried": true}, {"id": "590bb108-c9d1-4e7f-ba6d-94116bf86a22", "title": "Chitralekha", "author": "Bhagwati Charan Verma", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71Ij9H5G6uL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089047939, "tried": true}, {"id": "7cdf3607-f893-4ab7-b94a-f471e99142b3", "title": "The Fountainhead", "author": "Ayn Rand", "genre": "Philosophy", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/91DIL4dQdKL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090075454, "tried": true}, {"id": "03bd4d9e-73fc-4ece-a228-952447b8d78d", "title": "The Silent Patient", "author": "Alex Michaelides", "genre": "Mystery", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81JJPDNlxSL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090329050, "tried": true}, {"id": "693ffb7d-ff0f-4c98-998f-81db48ad1dd7", "title": "The Psycology of Money", "author": "Morgan Housel", "genre": "Self-help", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71XEsXS5RlL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090402589, "tried": true}, {"id": "37d414e4-8b88-413d-9f0c-32b5ac9014dd", "title": "The Magic of the Lost Temple", "author": "Sudha Murthy", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://cdn.exoticindia.com/images/products/original/books-2019-013/nat510.webp", "review": "", "createdAt": 1797090465339, "tried": true}, {"id": "5803e170-1290-4d68-8814-30b5f9906e72", "title": "Aapka Bunty", "author": "Mannu Bhandari", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71HZ5AFvuOL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090838341, "tried": true}];
+// ---- data layer (local cache + authenticated Google Sheets sync)
+const DEFAULT_BOOKS = [{"id": "4f51d000-5596-45d9-aa6e-07cc1f7b8d01", "title": "The Diary of a Young Girl (The Diary of Anne Frank)", "author": "Anne Frank", "genre": "Memoir", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/51Eyjz65gyL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088960939, "tried": true}, {"id": "b747d82f-c0ec-4650-9595-ae973ceedf5b", "title": "Your Dreams Are Mine Now", "author": "Ravinder Singh", "genre": "Romance", "status": "read", "rating": 3, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71Wjk5xFFeL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088959939, "tried": true}, {"id": "19c24ee8-7e15-41ba-a0e3-cb2644d1b0a2", "title": "Can We Be Strangers Again?", "author": "Shrijeet Shandilya", "genre": "Romance", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1741837999i/222911108.jpg", "review": "", "createdAt": 1797088958939, "tried": true}, {"id": "b544e543-a22a-4f0d-b081-8e804ba5a6a8", "title": "Teesri Kasam", "author": "Phanishwarnath Renu", "genre": "Hindi Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81IDllPaJ8L._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088957939, "tried": true}, {"id": "360b96e9-712a-4ace-a7ea-a722ad268f03", "title": "The Alchemist", "author": "Paulo Coelho", "genre": "Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81ioPZFMeUL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088956939, "tried": true}, {"id": "cf511ea9-fbdd-4fb7-8468-2c5322e3eb64", "title": "Gunahon Ka Devta", "author": "Dharamvir Bharati", "genre": "Hindi Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81B4hL+kjVL.jpg", "review": "", "createdAt": 1797088955939, "tried": true}, {"id": "07a9670b-5eb2-4ca5-9d7f-2eeed00d07ce", "title": "Norwegian Wood", "author": "Haruki Murakami", "genre": "Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/712SInGyh5L._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088954939, "tried": true}, {"id": "fbbbf424-8f86-43af-89aa-646f094a9aab", "title": "The Housemaid", "author": "Freida McFadden", "genre": "Thriller", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81LGdZc+OOL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088953939, "tried": true}, {"id": "15d85f0c-ec0f-4518-ba58-4fb0a9e4eeae", "title": "White Nights", "author": "Fyodor Dostoevsky", "genre": "Classic", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://covers.openlibrary.org/b/id/14598226-M.jpg", "review": "", "createdAt": 1797088952939, "tried": true}, {"id": "acd61170-61ed-4d8f-bb0b-164648fdddda", "title": "Bobok", "author": "Fyodor Dostoevsky", "genre": "Classic", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81SLTJNgLrL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088951939, "tried": true}, {"id": "9ab5901a-6ec9-4346-b7f3-6badbc4c32a4", "title": "Deewar Mein Ek Khidki Rahti Thi", "author": "Vinod Kumar Shukla", "genre": "Hindi Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/51QxbuABNQL.jpg", "review": "", "createdAt": 1797088950939, "tried": true}, {"id": "bfc9546e-c472-4bf2-bb63-2d7687f71379", "title": "A Man Called Ove", "author": "Fredrik Backman", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://covers.openlibrary.org/b/id/15524161-M.jpg", "review": "", "createdAt": 1797088949939, "tried": true}, {"id": "fc3de816-9a3c-4b57-a101-6f4a995dd9a6", "title": "The Midnight Library", "author": "Matt Haig", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/61ZDI0txDbL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088948939, "tried": true}, {"id": "1ea97560-dc0d-42d8-8d45-41d8a0512c6a", "title": "Anxious People", "author": "Fredrik Backman", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/814n9NoAW4L._UF1000,1000_QL80_.jpg", "review": "\"We are all idiots\"", "createdAt": 1797088947939, "tried": true}, {"id": "363cd918-c920-43b7-8717-5d856ca53c40", "title": "Atomic Habits", "author": "James Clear", "genre": "Self-help", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://www.hindueshop.com/wp-content/uploads/2022/03/Atomic-Habits.jpg", "review": "", "createdAt": 1797088946939, "tried": true}, {"id": "4ad8c3b5-8297-46ce-b11a-e85985f87248", "title": "Musafir Cafe", "author": "Divya Prakash Dubey", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71SRVwhZqoL.jpg", "review": "", "createdAt": 1797088945939, "tried": true}, {"id": "edb22a0e-fc20-4544-b85f-92255334158c", "title": "Metamorphosis", "author": "Franz Kafka", "genre": "Classic", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://s3.ap-south-1.amazonaws.com/storage.commonfolks.in/docs/products/images_full/the-metamorphosis_FrontImage_163.jpg", "review": "", "createdAt": 1797088944939, "tried": true}, {"id": "a397c03f-2a6a-4f10-a4e7-69dc26c40e97", "title": "The Answer Is No", "author": "Fredrik Backman", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1727897163i/219876684.jpg", "review": "", "createdAt": 1797088943939, "tried": true}, {"id": "ea1df080-a69d-46cc-b6a0-844d90d74d9f", "title": "Normal People", "author": "Sally Rooney", "genre": "Fiction", "status": "read", "rating": 3, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81vfmun8z0L._AC_UF1000,1000_QL80_.jpg", "review": "Over-rated", "createdAt": 1797088942939, "tried": true}, {"id": "debd2b2a-c5be-47a1-accb-b3b6d2c56edc", "title": "Ret Ki Machhli", "author": "Kanta Bharti", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://rukmini1.flixcart.com/image/1500/1500/xif0q/book/5/n/c/ret-ki-machhli-original-imahebfyz4eznqzy.jpeg?q=70", "review": "", "createdAt": 1797088941939, "tried": true}, {"id": "6e10c478-be05-4121-9826-38abd2e7dc16", "title": "The Kite Runner", "author": "Khaled Hosseini", "genre": "Fiction", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1598304650i/819495.jpg", "review": "The best read of 2026, heart wrenching! You can feel the guilt.", "createdAt": 1797088940939, "tried": true}, {"id": "dc6c56f2-d39e-4769-8dcb-0b274cbf2fb5", "title": "Peeli Chhatri Wali Ladki", "author": "Uday Prakash", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71WaKYIsHCL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088939939, "tried": true}, {"id": "69b7e5bf-8789-45b8-bcfe-c15d2b1242be", "title": "Lallan Sweets", "author": "Srishti Chaudhary", "genre": "Hindi Fiction", "status": "read", "rating": 4, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/91hvHe2r+dL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088938939, "tried": true}, {"id": "c6942d5f-7076-4078-ab81-ceb301f7c0f6", "title": "Animal Farm", "author": "George Orwell", "genre": "Classic", "status": "read", "rating": 5, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/91iKjJnXCJL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797088937939, "tried": true}, {"id": "d396c89d-eaec-43db-bf0c-35eaff53331d", "title": "Kafka on the Shore", "author": "Haruki Murakami", "genre": "Fiction", "status": "read", "rating": 5, "started": "2026-09-01", "completed": "2026-09-11", "cover": "https://m.media-amazon.com/images/I/716HOaTWm6L._AC_UF1000,1000_QL80_.jpg", "review": "\"And once the storm is over you won't remember how you made it through, how you managed to survive. You won't even be sure, in fact, whether the storm is really over. But one thing is certain. When you come out of the storm, you won't be the same person who walked in. That's what this storm's all about.”", "createdAt": 1797088936939, "tried": true}, {"id": "e42ee67a-f6e2-4415-9ba5-9405866bbdd5", "title": "My Friends", "author": "Fredrik Backman", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1734717942i/218714626.jpg", "review": "", "createdAt": 1797089060939, "tried": true}, {"id": "812cb907-ee02-4dd7-afbf-43e863f614e2", "title": "The Book Thief", "author": "Markus Zusak", "genre": "Historical Fiction", "status": "reading", "rating": 0, "started": "2026-12-12", "completed": "", "cover": "https://cdn.penguin.co.in/wp-content/uploads/2023/06/9781909531611.jpg", "review": "", "createdAt": 1797089059939, "tried": true}, {"id": "a6a67887-193f-409d-9ca7-287e31d3518c", "title": "A Thousand Splendid Suns", "author": "Khaled Hosseini", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://covers.openlibrary.org/b/id/8579790-M.jpg", "review": "", "createdAt": 1797089058939, "tried": true}, {"id": "ae7468f0-d64c-40d2-9aed-62751a91dd25", "title": "The Forty Rules of Love", "author": "Elif Shafak", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/817S8rrQVJL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089057939, "tried": true}, {"id": "fda05411-cfb9-4137-b11b-9edd0ba55b40", "title": "The Correspondent", "author": "Virginia Evans", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71PmQZTZs8L._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089056939, "tried": true}, {"id": "d198d192-f004-486a-9b0a-d1b945b23d00", "title": "Tuesdays with Morrie", "author": "Mitch Albom", "genre": "Memoir", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71K3thtngfL._UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089055939, "tried": true}, {"id": "6fcf2beb-929b-4556-9aaf-dc071329a931", "title": "The Outsider (The Stranger)", "author": "Albert Camus", "genre": "Classic", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71HhB-JT8xL.jpg", "review": "", "createdAt": 1797089054939, "tried": true}, {"id": "c3b7ea71-2e2e-4982-8610-ec5465d9bde0", "title": "Letters to Milena", "author": "Franz Kafka", "genre": "Letters", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/61fSle1komL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089053939, "tried": true}, {"id": "b79ea851-d7af-4eb0-8b20-ff316883a811", "title": "Godan", "author": "Premchand", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://rukmini1.flixcart.com/image/1500/1500/xif0q/book/l/r/o/godan-premchand-original-imagyycwck8yftnw.jpeg?q=70", "review": "", "createdAt": 1797089052939, "tried": true}, {"id": "6ae51399-1a76-4d20-8cf1-4b814bb55291", "title": "1984", "author": "George Orwell", "genre": "Classic", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSyXTYdvJ36vsyux5vNpbqQLMw_Xshc0wQLtsbmlqeAT4unvAwpog2HS2A&s=10", "review": "", "createdAt": 1797089051939, "tried": true}, {"id": "b5ede3ff-cb3c-47eb-a9e6-c5b8ef499d05", "title": "Raag Darbari", "author": "Shrilal Shukla", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81gF-Dl-JIL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089050939, "tried": true}, {"id": "7047ccaf-61dd-4aaa-b611-cc4554bc62ea", "title": "Shekhar: Ek Jeevani", "author": "Agyeya", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71Tgzb-AJUS._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089049939, "tried": true}, {"id": "169b25db-b6e8-4efd-8d0f-178ce4b0274e", "title": "Maila Anchal", "author": "Phanishwarnath Renu", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71VlU8PZ36L._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089048939, "tried": true}, {"id": "590bb108-c9d1-4e7f-ba6d-94116bf86a22", "title": "Chitralekha", "author": "Bhagwati Charan Verma", "genre": "Hindi Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71Ij9H5G6uL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797089047939, "tried": true}, {"id": "7cdf3607-f893-4ab7-b94a-f471e99142b3", "title": "The Fountainhead", "author": "Ayn Rand", "genre": "Philosophy", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/91DIL4dQdKL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090075454, "tried": true}, {"id": "03bd4d9e-73fc-4ece-a228-952447b8d78d", "title": "The Silent Patient", "author": "Alex Michaelides", "genre": "Mystery", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/81JJPDNlxSL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090329050, "tried": true}, {"id": "693ffb7d-ff0f-4c98-998f-81db48ad1dd7", "title": "The Psycology of Money", "author": "Morgan Housel", "genre": "Self-help", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71XEsXS5RlL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090402589, "tried": true}, {"id": "37d414e4-8b88-413d-9f0c-32b5ac9014dd", "title": "The Magic of the Lost Temple", "author": "Sudha Murthy", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://cdn.exoticindia.com/images/products/original/books-2019-013/nat510.webp", "review": "", "createdAt": 1797090465339, "tried": true}, {"id": "5803e170-1290-4d68-8814-30b5f9906e72", "title": "Aapka Bunty", "author": "Mannu Bhandari", "genre": "Fiction", "status": "tbr", "rating": 0, "started": "", "completed": "", "cover": "https://m.media-amazon.com/images/I/71HZ5AFvuOL._AC_UF1000,1000_QL80_.jpg", "review": "", "createdAt": 1797090838341, "tried": true}];
 
 async function cloudPost(payload) {
   const { url, token } = getCloudCfg();
-  if (!url) return null;
+  if (!url || !token) return null;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ ...payload, token })
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const data = await res.json();
-  if (data && data.error) throw new Error(data.error);
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) {
+    const err = new Error(data?.error || data?.message || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
+  }
+  if (data && (data.error || data.ok === false)) {
+    const err = new Error(data.error || data.message || 'Cloud request rejected');
+    if (isAuthError(err, data)) err.status = 401;
+    throw err;
+  }
   return data;
 }
 
 async function syncFromCloud(showToast) {
-  const { url } = getCloudCfg();
+  const { url, token } = getCloudCfg();
   if (!url) {
     setSyncStatus('Saved on this device');
     return false;
   }
   setSyncStatus('Syncing with Google Sheets...');
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    if (!Array.isArray(data)) throw new Error('Unexpected response');
+    const res = await fetch(buildReadUrl(url, token));
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok) {
+      const err = new Error(data?.error || data?.message || ('HTTP ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    if (data && !Array.isArray(data) && (data.error || data.ok === false)) {
+      const err = new Error(data.error || data.message || 'Authentication failed');
+      if (isAuthError(err, data)) err.status = 401;
+      throw err;
+    }
+    const list = Array.isArray(data) ? data : (Array.isArray(data?.books) ? data.books : null);
+    if (!list) throw new Error('Unexpected response');
     const now = Date.now();
-    books = data.filter(b => b && (b.title || b.author)).map((b, i) => ({
+    books = list.filter(b => b && (b.title || b.author)).map((b, i) => ({
       ...b,
       title: String(b.title ?? ''),
       author: String(b.author ?? ''),
@@ -334,8 +412,13 @@ async function syncFromCloud(showToast) {
     if (showToast) toast(`Synced ${books.length} books from Google Sheets`);
     return true;
   } catch (err) {
-    setSyncStatus('Offline (using local cache)');
-    if (showToast) toast('Could not sync with Google Sheets: ' + (err.message || 'Network error'), 1);
+    if (isAuthError(err)) {
+      setSyncStatus('Enter password to sync');
+      if (showToast) toast('Authentication failed: enter your password.', 1);
+    } else {
+      setSyncStatus('Offline (using local cache)');
+      if (showToast) toast('Could not sync with Google Sheets: ' + (err.message || 'Network error'), 1);
+    }
     return false;
   }
 }
@@ -353,38 +436,49 @@ async function loadBooks() {
 }
 
 async function saveBook(b) {
+  if (!editUnlocked) throw new Error('Password required to edit');
   if (!b.id) b.id = uid();
   b.createdAt = b.createdAt || Date.now(); b.tried = true;
   const i = books.findIndex(x => x.id === b.id);
   if (i < 0) books.push(b); else books[i] = { ...books[i], ...b };
   cache(); render();
-  const { url } = getCloudCfg();
-  if (url) {
+  const { url, token } = getCloudCfg();
+  if (url && token) {
     setSyncStatus('Saving to Google Sheets...');
-    await cloudPost({ action: 'upsert', book: b });
-    setSyncStatus('Synced with Google Sheets');
+    try {
+      await cloudPost({ action: 'upsert', book: b });
+      setSyncStatus('Synced with Google Sheets');
+    } catch (err) {
+      setSyncStatus(isAuthError(err) ? 'Auth failed (saved locally)' : 'Saved locally (sync pending)');
+      throw err;
+    }
   }
 }
 
 async function removeBook(id) {
+  if (!editUnlocked) throw new Error('Password required to delete');
   books = books.filter(b => b.id !== id);
   cache(); render();
-  const { url } = getCloudCfg();
-  if (url) {
+  const { url, token } = getCloudCfg();
+  if (url && token) {
     setSyncStatus('Updating Google Sheets...');
-    await cloudPost({ action: 'delete', id });
-    setSyncStatus('Synced with Google Sheets');
+    try {
+      await cloudPost({ action: 'delete', id });
+      setSyncStatus('Synced with Google Sheets');
+    } catch (err) {
+      setSyncStatus(isAuthError(err) ? 'Auth failed (removed locally)' : 'Removed locally (sync pending)');
+      throw err;
+    }
   }
 }
 
 const ts = v => +v || 0;
-// Covers come from Open Library (needs internet once; the link is then saved with the book).
 let finding = false;
 async function findCovers(force) {
   if (finding) return; finding = true;
   if (force) books.forEach(b => { if (!b.cover) b.tried = false; });
   let got = 0, offline = false;
-  const { url } = getCloudCfg();
+  const { url, token } = getCloudCfg();
   for (const b of books.filter(b => !b.cover && !b.tried)) {
     try {
       const c = new AbortController(), t = setTimeout(() => c.abort(), 7000);
@@ -394,7 +488,7 @@ async function findCovers(force) {
       if (id) {
         b.cover = `https://covers.openlibrary.org/b/id/${id}-M.jpg`;
         got++;
-        if (url) { try { await cloudPost({ action: 'upsert', book: b }); } catch {} }
+        if (url && token) { try { await cloudPost({ action: 'upsert', book: b }); } catch {} }
       }
       cache(); render();
     } catch { offline = true; break; }
@@ -408,8 +502,9 @@ $('#expBtn').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(books, null, 1)], { type: 'application/json' }));
   a.download = 'harshas-library-backup.json'; a.click(); URL.revokeObjectURL(a.href); toast('Backup downloaded');
 };
-$('#impBtn').onclick = () => $('#impFile').click();
+$('#impBtn').onclick = () => requireEditAuth(() => $('#impFile').click());
 $('#impFile').onchange = async e => {
+  if (!editUnlocked) { e.target.value = ''; return; }
   try {
     const d = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(d)) throw 0;
     const ids = new Set(books.map(b => b.id));
@@ -420,42 +515,72 @@ $('#impFile').onchange = async e => {
       added.push(nb);
     });
     cache(); render();
-    const { url } = getCloudCfg();
-    if (url && added.length) {
+    const { url, token } = getCloudCfg();
+    if (url && token && added.length) {
       setSyncStatus('Syncing imported books...');
-      for (const nb of added) {
-        await cloudPost({ action: 'upsert', book: nb });
+      try {
+        for (const nb of added) {
+          await cloudPost({ action: 'upsert', book: nb });
+        }
+        setSyncStatus('Synced with Google Sheets');
+      } catch (err) {
+        setSyncStatus(isAuthError(err) ? 'Auth failed (imported locally)' : 'Imported locally (sync pending)');
       }
-      setSyncStatus('Synced with Google Sheets');
     }
     toast(`Imported ${added.length} book${added.length === 1 ? '' : 's'}`);
   } catch { toast('That file is not a valid library backup.', 1); }
   e.target.value = '';
 };
 
-// ---- cloud sync modal
+// ---- cloud sync & auth modal (password blank by default)
 $('#syncBtn').onclick = () => {
   const cfg = getCloudCfg();
   $('#syncUrl').value = cfg.url;
-  $('#syncTok').value = cfg.token;
+  $('#syncTok').value = '';
   $('#syncErr').textContent = '';
   $('#dSync').showModal();
   $('#syncUrl').focus();
 };
 $('#syncNowBtn').onclick = async () => {
   $('#syncErr').textContent = '';
+  const url = $('#syncUrl').value.trim();
+  const tok = $('#syncTok').value.trim();
+  if (url && !/^https:\/\//i.test(url)) {
+    $('#syncErr').textContent = 'Enter a valid https:// Apps Script Web App URL.';
+    return;
+  }
+  if (tok) {
+    if (!verifyPassword(tok)) {
+      $('#syncErr').textContent = 'Incorrect password.';
+      return;
+    }
+    editUnlocked = true;
+    sessionToken = tok;
+  }
+  setCloudUrl(url);
+  $('#syncTok').value = '';
   const ok = await syncFromCloud(true);
   if (ok) $('#dSync').close();
+  else $('#syncErr').textContent = 'Sync failed. Enter your password and verify the Web App URL.';
 };
 $('#syncForm').onsubmit = async e => {
   e.preventDefault();
   const url = $('#syncUrl').value.trim();
   const tok = $('#syncTok').value.trim();
-  if (url && !/^https:\/\/script\.google\.com\//i.test(url) && !/^https:\/\//i.test(url)) {
+  if (url && !/^https:\/\//i.test(url)) {
     $('#syncErr').textContent = 'Enter a valid https:// Apps Script Web App URL.';
     return;
   }
-  setCloudCfg(url, tok);
+  if (tok) {
+    if (!verifyPassword(tok)) {
+      $('#syncErr').textContent = 'Incorrect password.';
+      return;
+    }
+    editUnlocked = true;
+    sessionToken = tok;
+  }
+  setCloudUrl(url);
+  $('#syncTok').value = '';
   if (!url) {
     setSyncStatus('Saved on this device');
     $('#dSync').close();
@@ -466,7 +591,7 @@ $('#syncForm').onsubmit = async e => {
   const ok = await syncFromCloud(true);
   $('#syncSaveBtn').disabled = false;
   if (ok) $('#dSync').close();
-  else $('#syncErr').textContent = 'Could not reach that URL. Check deployment access ("Anyone").';
+  else $('#syncErr').textContent = 'Could not sync. Enter your password and check deployment access ("Anyone").';
 };
 
 // ---- rendering
@@ -534,7 +659,6 @@ function showPeek(el) {
   peek.style.top = (above > 8 ? above : r.bottom + 40) + 'px';
   peek.classList.add('on');
 }
-// the shelf glides while the pointer rests near either end
 let speed = 0, pos = 0, raf = 0, last = 0;
 function edges() {
   const max = shelf.scrollWidth - shelf.clientWidth;
@@ -552,7 +676,7 @@ $('#caseIn').addEventListener('pointermove', e => {
   if (e.pointerType === 'touch') return;
   const r = shelf.getBoundingClientRect(), zone = Math.min(170, r.width * .2), x = e.clientX - r.left;
   const d = x < zone ? -(1 - x / zone) : x > r.width - zone ? 1 - (r.width - x) / zone : 0;
-  speed = d ? Math.sign(d) * (80 + 620 * Math.min(1, d * d)) : 0; // pixels per second
+  speed = d ? Math.sign(d) * (80 + 620 * Math.min(1, d * d)) : 0;
   if (speed && !raf) { pos = shelf.scrollLeft; last = performance.now(); raf = requestAnimationFrame(glide); }
   else if (!speed) stopGlide();
 });
@@ -582,8 +706,8 @@ function showDetail(id) {
     <p class="facts">${LBL[b.status]}${b.genre ? ' · ' + esc(b.genre) : ''}${b.started ? '<br>Started ' + esc(b.started) : ''}${b.completed ? '<br>Finished ' + esc(b.completed) : ''}</p>
     ${b.review ? `<blockquote>${esc(b.review)}</blockquote>` : '<p class="facts"><br>No review yet.</p>'}
     <div class="row"><button class="btn ghost" data-close>Close</button><button class="btn" id="ed">Edit</button><button class="btn danger" id="dl">Delete</button></div></div></div>`;
-  $('#ed').onclick = () => { $('#dDet').close(); openForm(b); };
-  $('#dl').onclick = () => { delId = b.id; $('#delTxt').textContent = `"${b.title}" will be removed from your library for good.`; $('#dDet').close(); $('#dDel').showModal(); };
+  $('#ed').onclick = () => { const bookToEdit = b; $('#dDet').close(); requireEditAuth(() => openForm(bookToEdit)); };
+  $('#dl').onclick = () => { const bookToDel = b; $('#dDet').close(); requireEditAuth(() => { delId = bookToDel.id; $('#delTxt').textContent = `"${bookToDel.title}" will be removed from your library for good.`; $('#dDel').showModal(); }); };
   $('#dDet').showModal();
 }
 $('#delOk').onclick = async () => {
@@ -602,7 +726,7 @@ function openForm(b) {
   $('#coverUrl').value = b?.cover && !b.cover.startsWith('data:') ? b.cover : ''; setCover(b?.cover || '');
   $('#dForm').showModal(); $('#title_').focus();
 }
-$('#addBtn').onclick = () => openForm();
+$('#addBtn').onclick = () => requireEditAuth(() => openForm());
 $('#coverUrl').oninput = e => setCover(e.target.value.trim());
 $('#noCover').onclick = () => { $('#coverUrl').value = ''; $('#file').value = ''; setCover(''); };
 $('#status').onchange = e => { const t = new Date().toISOString().slice(0, 10);
